@@ -59,18 +59,24 @@ function toast(text) {
   toastTimer = setTimeout(() => $("toast").classList.remove("show"), 3500);
 }
 
-/** Abre un menú flotante debajo de `anchor`; se cierra solo al hacer clic fuera. */
+/** Abre un menú flotante pegado a `anchor`; se cierra solo al hacer clic fuera. */
 function popup(anchor, cls, align, ...children) {
   const el = h("div", { class: `menu ${cls}`, popover: "auto" }, ...children);
   document.body.append(el);
-  el.addEventListener("toggle", e => e.newState === "closed" && el.remove());
+  anchor.classList.add("open");
+  el.addEventListener("toggle", e => {
+    if (e.newState !== "closed") return;
+    anchor.classList.remove("open");
+    el.remove();
+  });
   el.showPopover();
   const a = anchor.getBoundingClientRect();
-  const left = align === "right" ? innerWidth - el.offsetWidth - 8 : a.left - 6;
-  el.style.left = `${Math.max(4, Math.min(left, innerWidth - el.offsetWidth - 4))}px`;
-  el.style.top = `${a.bottom + 4}px`;
+  const left = { left: a.left, right: a.right - el.offsetWidth, edge: innerWidth - el.offsetWidth - 4 }[align];
+  el.style.left = `${Math.max(4, Math.min(left, innerWidth - el.offsetWidth - 1))}px`;
+  el.style.top = `${a.bottom}px`;
   return el;
 }
+
 function menuItem(label, onclick, { checked, iconName } = {}) {
   const mark = checked ? icon(edge ? "checkmark" : "check") : iconName ? icon(iconName) : h("i", { class: "ico", style: "background:none" });
   return h("button", { onclick: e => { e.currentTarget.closest(".menu").hidePopover(); onclick(); } }, mark, label);
@@ -87,7 +93,15 @@ function dialog(title, ...children) {
 
 const eventBus = new EventBus();
 const linkService = new PDFLinkService({ eventBus });
-const findController = new PDFFindController({ eventBus, linkService });
+const findController = new PDFFindController({
+  eventBus,
+  // Reasignar la página actual la recoloca arriba del todo: solo se cambia si es otra.
+  linkService: {
+    get pagesCount() { return linkService.pagesCount; },
+    get page() { return linkService.page; },
+    set page(n) { if (n !== linkService.page) linkService.page = n; },
+  },
+});
 const container = $("viewerContainer");
 const viewer = new PDFViewer({
   container,
@@ -97,9 +111,20 @@ const viewer = new PDFViewer({
   l10n: new GenericL10n("en-US"),
   imageResourcesPath: VENDOR + "images/",
   annotationEditorMode: Mode.NONE,
-  annotationEditorHighlightColors: "yellow=#FFF066,green=#7FEE5F,blue=#8FDDF9,pink=#F799D1,red=#EE4848",
+  annotationEditorHighlightColors: "yellow=#FFF066,green=#7DF066,blue=#8FDEF9,pink=#F799D1,red=#EB4949",
 });
 linkService.setViewer(viewer);
+
+// Al buscar, los originales solo desplazan la página si el resultado no está a la vista.
+const scrollToMatch = findController.scrollMatchIntoView.bind(findController);
+findController.scrollMatchIntoView = params => {
+  const { selected } = findController;
+  const r = params.element?.getBoundingClientRect();
+  const box = container.getBoundingClientRect();
+  const current = params.pageIndex === selected.pageIdx && params.matchIndex === selected.matchIdx;
+  if (current && r && r.top >= box.top && r.bottom <= box.bottom) findController._scrollMatches = false;
+  else scrollToMatch(params);
+};
 document.documentElement.style.setProperty("--placeholder", JSON.stringify(t("Escribe aquí…", "Type here…")));
 
 let pdf = null;
@@ -109,6 +134,7 @@ let dirty = false;
 let tool = null; // null | "ink" | "highlight" | "text" | "eraser"
 let annotationsHidden = false;
 let saveHandle = null;
+let textOnly = false; // Edge: resaltar solo texto
 
 const ZOOMS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4, 5];
 function zoom(direction) {
@@ -158,7 +184,7 @@ function hookRender(page) {
 
 const style = {
   ink: { color: edge ? "#004DE6" : "#000000", size: edge ? 2 : 3 },
-  highlight: { color: edge ? "#FFF066" : "#FDD663", size: edge ? 14 : 8 },
+  highlight: { color: edge ? "#FFF066" : "#FAD1CD", size: edge ? 15 : 12 },
   text: { color: "#000000", size: 12 },
 };
 const MODES = { ink: Mode.INK, highlight: Mode.HIGHLIGHT, text: Mode.FREETEXT, eraser: Mode.INK };
@@ -169,6 +195,8 @@ const PARAMS = {
 };
 
 function applyStyle() {
+  // En Edge el icono de la herramienta activa se pinta de su color.
+  if (edge && PARAMS[tool]) $(tool).style.setProperty("--tint", style[tool].color);
   if (!PARAMS[tool] || !uiManager) return;
   uiManager.updateParams(PARAMS[tool][0], style[tool].color);
   uiManager.updateParams(PARAMS[tool][1], style[tool].size);
@@ -179,6 +207,7 @@ function setTool(next) {
   if (next && annotationsHidden) toggleAnnotations();
   tool = next;
   document.documentElement.classList.toggle("erasing", tool === "eraser");
+  document.documentElement.classList.toggle("freehand", edge && tool === "highlight" && !textOnly);
   uiManager?.unselectAll();
   const mode = tool ? MODES[tool] : Mode.NONE;
   if (viewer.annotationEditorMode === mode) applyStyle();
@@ -215,6 +244,11 @@ for (const type of ["pointerdown", "pointermove", "pointerup"]) {
   }, true);
 }
 
+// Con «solo texto», no se empieza un trazo libre fuera del texto.
+container.addEventListener("pointerdown", e => {
+  if (edge && tool === "highlight" && textOnly && e.target.matches(".textLayer, .endOfContent")) e.stopPropagation();
+}, true);
+
 function swatches(name, colors, cols, onpick) {
   const el = h("div", { class: "swatches", style: `--cols:${cols}` });
   for (const c of colors) {
@@ -224,6 +258,7 @@ function swatches(name, colors, cols, onpick) {
         style[name].color = c;
         el.querySelector(".on")?.classList.remove("on");
         e.currentTarget.classList.add("on");
+        if (tool !== name) setTool(name);
         applyStyle();
         onpick?.();
       },
@@ -232,35 +267,45 @@ function swatches(name, colors, cols, onpick) {
   return el;
 }
 
-const EDGE_INK = "#000000 #595959 #7F7F7F #A6A6A6 #D0D0D0 #FFFFFF #B5125E #EB1414 #FF5500 #FFAA00 #FFCC00 #FFE600 #A2E617 #26E600 #008055 #00AACC #004DE6 #3D00B8 #6600CC #600080 #F7D7C4 #BB9167 #8E562E #613D30 #FF80FF #FFC680 #FFFF80 #80FF9E #80D6FF #BCB3FF".split(" ");
-const EDGE_HIGHLIGHT = "#FFF066 #7FEE5F #8FDDF9 #F799D1 #EE4848".split(" ");
+const EDGE_INK = "#000000 #58595B #808285 #A7A9AC #D1D3D4 #FFFFFF #B31564 #E61B1B #FF5500 #FFAA00 #FFCE00 #FFE600 #A2E61B #26E600 #008055 #00AACC #004DE6 #3D00B8 #6600CC #600080 #F7D7C4 #BB9167 #8E562E #613D30 #FF80FF #FFC680 #FFFF80 #80FF9E #80D6FF #BCB3FF".split(" ");
+const EDGE_HIGHLIGHT = "#FFF066 #7DF066 #8FDEF9 #F799D1 #EB4949".split(" ");
 const CHROME_INK = "#000000 #5F6368 #9AA0A6 #DADCE0 #FFFFFF #F28B82 #FDD663 #81C995 #8AB4F8 #EEC9AE #EA4335 #FBBC04 #34A853 #4285F4 #E2A185 #C5221F #F29900 #188038 #1967D2 #885945".split(" ");
-const CHROME_HIGHLIGHT = "#F28B82 #FDD663 #34A853 #4285F4 #FFAE80 #D93025 #DDF300 #25E387 #5379FF #FF630C".split(" ");
-const CHROME_TEXT = "#000000 #5F6368 #9AA0A6 #DADCE0 #FFFFFF #F28B82 #FDD663 #81C995 #78D9EC #8AB4F8 #EA4335 #FBBC04 #34A853 #24C1E0 #4285F4 #C5221F #D56E0C #188038 #12A4AF #1967D2".split(" ");
+// Tonos que se ven en pantalla: el original pinta el color con transparencia.
+const CHROME_HIGHLIGHT = "#FAD1CD #FEEFC1 #AEDCBA #B3CEFB #FFDFCC #F0ACA8 #F1FA99 #A8F4CF #BAC9FF #FFC19E".split(" ");
+const CHROME_TEXT = "#000000 #5F6368 #9AA0A6 #DADCE0 #FFFFFF #F28B82 #FDD663 #81C995 #78D9EC #8AB4F8 #E94235 #FBBC04 #34A853 #24C1E0 #4285F4 #C5221F #D56E0C #188038 #12A4AF #1967D2".split(" ");
 
-/** Edge: desplegable de color y grosor. */
+/** Edge: desplegable de color y grosor. Las posiciones están medidas en el original. */
 function edgePalette(name, anchor) {
-  if (tool !== name) setTool(name);
+  const ink = name === "ink";
+  const at = top => `top:${top}px`;
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("viewBox", "0 0 200 56");
-  svg.innerHTML = `<path d="M10 40C70-10 100 80 190 18" fill="none"/>`;
+  svg.setAttribute("viewBox", ink ? "0 0 229 47" : "0 0 190 47");
+  svg.setAttribute("style", at(ink ? 246 : 90));
+  svg.innerHTML = `<path d="${ink ? "M12 34C40 14 62 10 84 14S130 36 156 34S194 24 216 11" : "M10 33C29 14 48 9 66 10S108 34 142 34S174 28 190 24"}" fill="none"/>`;
+  const [min, max] = ink ? [1, 20] : [8, 24];
+  const range = h("input", {
+    type: "range", min, max, value: style[name].size, step: "any", "aria-label": t("Grosor", "Thickness"), style: at(ink ? 342.5 : 190.5),
+    oninput: e => { style[name].size = +e.target.value; preview(); applyStyle(); },
+  });
   const preview = () => {
     svg.firstChild.style.stroke = style[name].color;
     svg.firstChild.style.strokeWidth = style[name].size;
+    range.style.setProperty("--p", (style[name].size - min) / (max - min));
   };
   preview();
-  const [min, max] = name === "ink" ? [1, 20] : [8, 24];
-  const range = h("input", {
-    type: "range", min, max, value: style[name].size, "aria-label": t("Grosor", "Thickness"),
-    oninput: e => { style[name].size = +e.target.value; preview(); applyStyle(); },
-  });
-  popup(anchor, "palette", "left",
-    h("h3", {}, t("Colores", "Colors")),
-    swatches(name, name === "ink" ? EDGE_INK : EDGE_HIGHLIGHT, name === "ink" ? 6 : 5, preview),
-    svg,
-    h("h3", {}, t("Grosor", "Thickness")),
+  const grid = swatches(name, ink ? EDGE_INK : EDGE_HIGHLIGHT, ink ? 6 : 5, preview);
+  grid.style.top = "46px";
+  const el = popup(anchor, `palette ${name}`, "left",
+    h("h3", { style: at(16) }, t("Colores", "Colors")), grid, svg,
+    h("h3", { style: at(ink ? 310.5 : 154.5) }, t("Grosor", "Thickness"),
+      ink ? null : h("span", { class: "hint", title: t("El grosor no se aplica al resaltar texto", "Thickness does not apply when highlighting text") }, icon("info_16"))),
     range,
-    h("div", { class: "ends" }, h("span", {}, t("Fino", "Thin")), h("span", {}, t("Grueso", "Thick"))));
+    h("div", { class: "ends", style: at(ink ? 356.5 : 204.5) }, h("span", {}, t("Fino", "Thin")), h("span", {}, t("Grueso", "Thick"))));
+  if (!ink) {
+    el.append(h("hr", { style: at(236) }),
+      h("label", { class: "switch", style: at(257) }, t("Solo texto resaltado", "Text only highlight"),
+        h("input", { type: "checkbox", role: "switch", checked: textOnly, onchange: e => { textOnly = e.target.checked; setTool("highlight"); } })));
+  }
 }
 
 /** Chrome: panel derecho de tinta o texto. */
@@ -270,39 +315,53 @@ function renderPanel() {
   if (!tool) return;
   if (tool === "text") {
     const sizes = [6, 8, 10, 12, 14, 18, 24, 32, 40, 48, 64, 72, 100];
-    panel.replaceChildren(
-      h("h3", {}, t("Tamaño", "Size")),
-      h("select", { class: "fsize", "aria-label": t("Tamaño", "Size"), onchange: e => { style.text.size = +e.target.value; applyStyle(); } },
+    const later = (iconName, es, en, on) => {
+      const b = btn("", iconName, t(es, en), on ? null : pending(t(es, en)));
+      b.classList.toggle("on", !!on);
+      return b;
+    };
+    panel.replaceChildren(h("div", { class: "text-panel" },
+      h("h3", {}, t("Fuente", "Font")),
+      h("select", { "aria-label": t("Fuente", "Font") }, h("option", {}, "Sans Serif")),
+      h("select", { "aria-label": t("Tamaño de fuente", "Font size"), onchange: e => { style.text.size = +e.target.value; applyStyle(); } },
         ...sizes.map(s => h("option", { value: s, selected: s === style.text.size }, String(s)))),
-      h("h3", {}, t("Color del texto", "Text color")),
-      swatches("text", CHROME_TEXT, 5));
+      h("h3", { style: "margin-top:32px" }, t("Estilos", "Styles")),
+      h("div", { class: "styles" },
+        later("format_bold", "Negrita", "Bold"), later("format_italic", "Cursiva", "Italic"),
+        later("format_underlined", "Subrayado", "Underline"), later("format_strikethrough", "Tachado", "Strikethrough")),
+      h("div", { class: "styles" },
+        later("format_align_left", "Izquierda", "Left", true), later("format_align_center", "Centrar", "Center"),
+        later("format_align_right", "Derecha", "Right")),
+      h("h3", { style: "margin:32px 0 12px" }, t("Color del texto", "Text color")),
+      swatches("text", CHROME_TEXT, 5)));
     return;
   }
   const tab = (name, iconName, label) => {
-    const b = btn(`tool-${name}`, iconName, label, () => setTool(name));
-    b.classList.toggle("on", tool === name);
+    const on = tool === name;
+    const b = btn(`tool-${name}`, iconName + (on ? "_fill" : ""), label, () => setTool(name));
+    b.classList.toggle("on", on);
     return b;
   };
   const tools = h("div", { class: "tools" },
-    tab("ink", "ink_pen", t("Lápiz", "Pen")),
-    tab("highlight", "ink_highlighter", t("Marcador", "Highlighter")),
-    tab("eraser", "ink_eraser", t("Borrador", "Eraser")));
+    tab("ink", "ink_pen", t("Bolígrafo", "Pen")),
+    tab("highlight", "ink_highlighter", t("Subrayador", "Highlighter")),
+    tab("eraser", "ink_eraser", t("Goma de borrar", "Eraser")));
   if (tool === "eraser") {
     panel.replaceChildren(tools);
     return;
   }
   const name = tool;
   const widths = name === "ink" ? [1, 2, 3, 6, 8] : [8, 10, 12, 16, 24];
-  if (!widths.includes(style[name].size)) style[name].size = widths[2];
+  const labels = [t("Extrafino", "Extra thin"), t("Fino", "Thin"), t("Media", "Medium"), t("Grueso", "Thick"), t("Extragrueso", "Extra thick")];
   const sizes = h("div", { class: "sizes" });
   widths.forEach((w, i) => {
-    const b = btn("", `pen_size_${i + 1}`, String(w), () => { style[name].size = w; applyStyle(); renderPanel(); });
+    const b = btn("", `${name === "ink" ? "pen" : "hl"}_size_${i + 1}`, labels[i], () => { style[name].size = w; applyStyle(); renderPanel(); });
     b.classList.toggle("on", style[name].size === w);
     sizes.append(b);
   });
   panel.replaceChildren(tools,
     h("h3", {}, t("Tamaño", "Size")), sizes,
-    h("h3", {}, "Color"), swatches(name, name === "ink" ? CHROME_INK : CHROME_HIGHLIGHT, 5));
+    h("h3", { style: "margin-top:32px" }, "Color"), swatches(name, name === "ink" ? CHROME_INK : CHROME_HIGHLIGHT, 5));
 }
 
 const editing = name => eventBus.dispatch("editingaction", { source: window, name });
@@ -397,26 +456,62 @@ async function print() {
 async function showProperties() {
   if (!pdf) return;
   const [{ info }, { length }, page] = await Promise.all([pdf.getMetadata(), pdf.getDownloadInfo(), pdf.getPage(1)]);
-  const date = v => pdfjsLib.PDFDateString.toDateObject(v)?.toLocaleString() ?? "—";
-  const [w, hgt] = page.getViewport({ scale: 1 }).viewBox.slice(2).map(v => Math.round((v / 72) * 25.4));
-  const rows = [
-    [t("Nombre", "File name"), fileName],
-    [t("Tamaño", "File size"), `${(length / 1024).toLocaleString(undefined, { maximumFractionDigits: 1 })} KB`],
-    [t("Título", "Title"), info.Title],
-    [t("Autor", "Author"), info.Author],
-    [t("Asunto", "Subject"), info.Subject],
-    [t("Palabras clave", "Keywords"), info.Keywords],
-    [t("Creado", "Created"), date(info.CreationDate)],
-    [t("Modificado", "Modified"), date(info.ModDate)],
-    [t("Aplicación", "Application"), info.Creator],
-    [t("Productor", "PDF producer"), info.Producer],
-    [t("Versión", "PDF version"), info.PDFFormatVersion],
-    [t("Páginas", "Page count"), pdf.numPages],
-    [t("Tamaño de página", "Page size"), `${w} × ${hgt} mm`],
-  ];
-  const d = dialog(t("Propiedades del documento", "Document properties"),
-    h("dl", {}, ...rows.flatMap(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v || "—"))])),
-    h("footer", {}, h("button", { class: "primary", onclick: () => d.close() }, t("Cerrar", "Close"))));
+  const lang = navigator.language;
+  const number = (n, digits) => n.toLocaleString(lang, { minimumFractionDigits: digits, maximumFractionDigits: digits });
+  const date = v => {
+    const d = pdfjsLib.PDFDateString.toDateObject(v);
+    // Edge en inglés usa la fecha larga; el resto, la corta.
+    return d && (edge && !spanish ? d.toLocaleString(lang) : d.toLocaleString(lang, { dateStyle: "short", timeStyle: "medium" }));
+  };
+  const size = length < 1 << 20 ? `${number(length / 1024, 1)} KB` : `${number(length / (1 << 20), 1)} MB`;
+  const { width, height } = page.getViewport({ scale: 1 });
+  const shape = width > height ? t("horizontal", "landscape") : t("vertical", "portrait");
+  const pageSize = lang === "en-US"
+    ? `${number(width / 72, 2)} × ${number(height / 72, 2)} in (${shape})`
+    : `${Math.round(width / 72 * 25.4)} × ${Math.round(height / 72 * 25.4)} mm (${shape})`;
+  const web = info.IsLinearized ? t("Sí", "Yes") : "No";
+  const close = () => d.close();
+  let d;
+
+  if (edge) {
+    const row = ([k, v]) => h("div", { class: "prop" }, h("span", {}, `${k}:`),
+      v ? h("span", { title: String(v) }, String(v)) : h("span", { class: "none" }, t("No disponible", "Not available")));
+    const path = rawFile ? decodeURI(rawFile.replace(/^file:\/+/i, "")) : "";
+    d = h("dialog", { class: "props" },
+      h("h1", {}, t("Propiedades de documento", "Document properties")),
+      btn("propsX", "dismiss", t("Cerrar", "Close"), close),
+      h("h2", {}, t("Descripción", "Description")),
+      ...[[t("Nombre de archivo", "File name"), fileName], [t("Tamaño de archivo", "File size"), size],
+        [t("Título", "Title"), info.Title], [t("Autor", "Author"), info.Author], [t("Asunto", "Subject"), info.Subject],
+        [t("Palabras clave", "Keywords"), info.Keywords], [t("Fecha de creación", "Created on"), date(info.CreationDate)],
+        [t("Modificado el", "Modified on"), date(info.ModDate)], [t("Creador", "Creator"), info.Creator]].map(row),
+      h("hr"),
+      h("h2", {}, t("Avanzado", "Advanced")),
+      ...[[t("Productor de PDF", "PDF producer"), info.Producer], [t("Versión de PDF", "PDF version"), info.PDFFormatVersion],
+        [t("Ubicación", "Location"), path], [t("Número de páginas", "Page count"), pdf.numPages],
+        [t("Tamaño de página", "Page size"), pageSize], [t("Vista web rápida", "Fast web view"), web]].map(row),
+      h("button", { class: "primary", onclick: close }, t("Cerrar", "Close")));
+  } else {
+    const groups = [
+      [[t("Nombre", "File name"), fileName], [t("Tamaño de archivo", "File size"), size]],
+      [[t("Título", "Title"), info.Title], [t("Autor", "Author"), info.Author], [t("Asunto", "Subject"), info.Subject],
+        [t("Palabras clave", "Keywords"), info.Keywords], [t("Creado", "Created"), date(info.CreationDate)],
+        [t("Modificado", "Modified"), date(info.ModDate)], [t("Aplicación", "Application"), info.Creator]],
+      [[t("Proveedor de PDF", "PDF producer"), info.Producer], [t("Versión de PDF", "PDF version"), info.PDFFormatVersion],
+        [t("Número de páginas", "Page count"), pdf.numPages], [t("Tamaño de página", "Page size"), pageSize]],
+      [[t("Vista web rápida", "Fast web view"), web]],
+    ];
+    d = h("dialog", { class: "props" },
+      h("h2", {}, t("Propiedades del documento", "Document properties")),
+      h("table", {}, ...groups.map(rows => h("tbody", {}, ...rows.map(([k, v]) =>
+        h("tr", {}, h("td", {}, `${k}:`), h("td", {}, String(v || "-"))))))),
+      h("button", { class: "primary", onclick: close }, t("Cerrar", "Close")));
+  }
+  d.addEventListener("close", () => d.remove());
+  d.tabIndex = -1;
+  document.body.append(d);
+  d.showModal();
+  d.focus();
 }
 
 // ---------- Barra ----------
@@ -455,61 +550,90 @@ function chromeToolbar() {
       menuItem(t("Propiedades del documento", "Document properties"), showProperties)));
   $("toolbar").append(
     h("div", { class: "group start" },
-      btn("menu", "menu", t("Menú", "Menu"), toggleSidebar), h("span", { id: "title" })),
+      btn("menu", "menu", t("Mostrar u ocultar barra lateral", "Toggle sidebar"), toggleSidebar), h("span", { id: "title" })),
     h("div", { class: "group center" },
       pageField(), h("span", { id: "pageCount" }), sep(),
-      btn("zoomOut", "remove", t("Alejar", "Zoom out"), () => zoom(-1)), zoomField,
+      btn("zoomOut", "remove", t("Reducir", "Zoom out"), () => zoom(-1)), zoomField,
       btn("zoomIn", "add", t("Acercar", "Zoom in"), () => zoom(1)), sep("optional"),
-      btn("fit", "fit_page_height", t("Ajustar a la página", "Fit to page"), toggleFit, { class: "btn optional" }),
-      btn("rotate", "rotate_90_degrees_ccw", t("Girar a la izquierda", "Rotate counterclockwise"), rotate, { class: "btn optional" }), sep("optional"),
-      btn("text", "text_fields", t("Agregar texto", "Add text"), () => toggleTool("text"), { class: "btn optional" }),
+      btn("fit", "fit_page_height", t("Ajustar a página", "Fit to page"), toggleFit, { class: "btn optional" }),
+      btn("rotate", "rotate_90_degrees_ccw", t("Girar hacia la izquierda", "Rotate counterclockwise"), rotate, { class: "btn optional" }), sep("optional"),
+      btn("text", "text_fields", t("Añadir anotaciones de texto", "Add text annotations"), () => toggleTool("text"), { class: "btn optional" }),
       btn("ink", "gesture", t("Dibujar", "Draw"), () => setTool(tool && tool !== "text" ? null : "ink"), { class: "btn optional" }), sep("optional"),
       btn("undo", "undo", t("Deshacer", "Undo"), () => editing("undo"), { class: "btn optional", disabled: true }),
       btn("redo", "redo", t("Rehacer", "Redo"), () => editing("redo"), { class: "btn optional", disabled: true })),
     h("div", { class: "group end" },
-      btn("drive", "add_to_drive", t("Guardar en Drive", "Save to Drive"), pending("Drive"), { class: "btn optional" }),
+      btn("drive", "add_to_drive", t("Guardar en Google Drive", "Save to Google Drive"), pending("Drive"), { class: "btn optional" }),
       btn("download", "download", t("Descargar", "Download"), () => save(true)),
       btn("printBtn", "print", t("Imprimir", "Print"), print), more));
 }
 
 function edgeToolbar() {
-  const chev = (id, name) => btn(id, "chevron_down", t("Opciones", "Options"), () => edgePalette(name, $(name)), { class: "btn chev optional" });
-  const draw = btn("ink", "inking_tool", t("Dibujar", "Draw"), () => toggleTool("ink"), { class: "btn text optional" });
-  draw.append(h("span", {}, t("Dibujar", "Draw")));
-  const ask = h("button", { id: "ask", class: "btn text optional", onclick: pending(t("La IA local", "Local AI")) }, t("Preguntar a la IA", "Ask AI"));
-  const settings = btn("settings", "settings", t("Configuración", "Settings"), e =>
-    popup(e.currentTarget, "", "right",
-      menuItem(t("Anclar barra de herramientas", "Pin toolbar"), () => document.documentElement.classList.toggle("unpinned"),
+  const tinted = (name, iconName, el) => {
+    const fill = icon(`${iconName}_filled`);
+    fill.classList.add("tint");
+    el.firstChild.append(fill);
+    return el;
+  };
+  // El relleno de color va detrás del contorno: el icono se compone de dos capas.
+  const toolBtn = (name, iconName, title, cls) => {
+    const el = h("button", { id: name, class: `btn ${cls}`, title, "aria-label": title, onclick: () => toggleTool(name) },
+      h("span", { class: "layers" }, icon(iconName)));
+    return tinted(name, iconName, el);
+  };
+  const split = (main, id, title) => h("div", { class: "split optional" }, main,
+    btn(id, "chevron_12", title, e => edgePalette(main.id, e.currentTarget), { class: "btn chev" }));
+  const highlight = toolBtn("highlight", "highlight", t("Resaltar", "Highlight"), "narrow");
+  const draw = toolBtn("ink", "inking_tool", t("Dibujar", "Draw"), "text");
+  draw.append(h("span", { class: "label" }, t("Dibujar", "Draw")));
+  const ask = h("button", {
+    id: "ask", class: "btn text optional", title: t("Preguntar a Copilot sobre este archivo", "Ask Copilot about this file"),
+    onclick: pending(t("La IA local", "Local AI")),
+  }, h("span", { class: "label" }, t("Pregúntale a Copilot", "Ask Copilot")));
+
+  const pageView = e => {
+    const choice = (mode, iconName, label) => h("button", {
+      class: viewer.spreadMode === mode ? "on" : "",
+      onclick: ev => { ev.currentTarget.closest(".menu").hidePopover(); viewer.spreadMode = mode; },
+    }, h("span", { class: "frame" }, icon(iconName)), label);
+    popup(e.currentTarget, "layouts", "right",
+      h("h3", {}, t("Vista de página", "Page view")),
+      h("div", {}, choice(0, "document", t("Una página", "Single page")), choice(1, "two_page", t("Dos páginas", "Two page"))));
+  };
+  const settings = btn("settings", "settings", t("Configuración y más", "Settings and more"), e =>
+    popup(e.currentTarget, "native", "edge",
+      menuItem(t("Anclar la barra de herramientas", "Pin toolbar"), () => document.documentElement.classList.toggle("unpinned"),
         { checked: !document.documentElement.classList.contains("unpinned") }),
       menuItem(annotationsHidden ? t("Mostrar todas las anotaciones", "Show all annotations") : t("Ocultar todas las anotaciones", "Hide all annotations"), toggleAnnotations),
       h("hr"),
       menuItem(t("Ver propiedades del documento", "View document properties"), showProperties, { iconName: "info" })));
+  const opt = { class: "btn optional" };
   $("toolbar").append(
     h("div", { class: "group start" },
-      btn("menu", "text_bullet_list", t("Tabla de contenido", "Table of contents"), toggleSidebar), sep(),
-      btn("highlight", "highlight", t("Resaltar", "Highlight"), () => toggleTool("highlight"), { class: "btn optional" }), chev("hlOpts", "highlight"),
-      draw, chev("inkOpts", "ink"),
-      btn("eraser", "eraser", t("Borrar", "Erase"), () => toggleTool("eraser"), { class: "btn optional" }), sep("optional"),
-      btn("text", "text_field", t("Agregar texto", "Add text"), () => toggleTool("text"), { class: "btn optional" }), sep("optional"),
-      btn("translate", "translate", t("Traducir", "Translate"), pending(t("Traducir", "Translate")), { class: "btn optional" }), sep("optional"),
+      btn("menu", "toc", t("Contenido", "Contents"), toggleSidebar), sep(),
+      split(highlight, "hlOpts", t("Seleccionar un color de resaltado", "Select a highlight color")),
+      split(draw, "inkOpts", t("Seleccionar las propiedades de la entrada de lápiz", "Select ink properties")),
+      btn("eraser", "eraser", t("Borrar", "Erase"), () => toggleTool("eraser"), opt), sep("optional"),
+      btn("text", "text_field", t("Agregar texto", "Add text"), () => toggleTool("text"), opt), sep("optional"),
+      btn("translate", "translate", t("Traducir", "Translate"), pending(t("Traducir", "Translate")), opt), sep("optional"),
       ask),
     h("div", { class: "group center" },
-      btn("zoomOut", "subtract", t("Alejar", "Zoom out"), () => zoom(-1)),
-      btn("zoomIn", "add", t("Acercar", "Zoom in"), () => zoom(1)),
-      btn("fit", "fit_width", t("Ajustar", "Fit"), toggleFit), sep(),
+      btn("zoomOut", "subtract", t("Alejar (CTRL+signo menos)", "Zoom out (Ctrl+Minus key)"), () => zoom(-1)),
+      btn("zoomIn", "add", t("Acercar (CTRL+signo más)", "Zoom in (Ctrl+Plus key)"), () => zoom(1)),
+      btn("fit", "fit_width", t("Ajustar al ancho", "Fit to width"), toggleFit), sep(),
       pageField(), h("span", { id: "pageCount" }), sep("optional"),
-      btn("rotate", "arrow_rotate_clockwise", t("Girar", "Rotate"), rotate, { class: "btn optional" }), sep("optional"),
-      btn("pageView", "page_view", t("Vista de página", "Page view"), e =>
-        popup(e.currentTarget, "", "left",
-          menuItem(t("Una página", "One page"), () => (viewer.spreadMode = 0), { checked: viewer.spreadMode === 0 }),
-          menuItem(t("Dos páginas", "Two pages"), () => (viewer.spreadMode = 1), { checked: viewer.spreadMode === 1 })),
-        { class: "btn optional" })),
+      btn("rotate", "arrow_rotate_clockwise", t("Girar", "Rotate"), rotate, opt), sep("optional"),
+      btn("pageView", "page_view", t("Vista de página", "Page view"), pageView, opt)),
     h("div", { class: "group end" },
-      btn("search", "search", t("Buscar", "Find"), openFind), sep(),
-      btn("printBtn", "print", t("Imprimir", "Print"), print),
-      btn("save", "save", t("Guardar", "Save"), () => save(false), { disabled: true }),
+      btn("search", "search", t("Buscar (Ctrl + F)", "Find (Ctrl + F)"), openFind), sep(),
+      btn("printBtn", "print", t("Imprimir (Ctrl+P)", "Print (Ctrl+P)"), print),
+      btn("save", "save", t("Guardar (Ctrl+S)", "Save (Ctrl+S)"), () => save(false), { disabled: true }),
       btn("saveAs", "save_edit", t("Guardar como", "Save as"), () => save(true)), sep(),
-      btn("full", "arrow_maximize", t("Pantalla completa", "Full screen"), present), settings));
+      btn("full", "arrow_maximize", t("Pantalla completa", "Enter PDF full screen"), present), settings));
+
+  // La insignia del original, que se atenúa a los pocos segundos.
+  const badge = h("div", { id: "badge" }, h("span", {}, t("Con tecnología de", "Powered by"), h("br"), "Adobe Acrobat"), h("img", { src: "icons/e-badge.svg", alt: "" }));
+  document.body.append(badge);
+  setTimeout(() => badge.classList.add("dim"), 8000);
 }
 
 function showZoom() {
@@ -528,7 +652,7 @@ let outline = null;
 
 function toggleSidebar() {
   $("sidebar").hidden = !$("sidebar").hidden;
-  $("menu").classList.toggle("on", edge && !$("sidebar").hidden);
+  $("menu").classList.toggle("shown", edge && !$("sidebar").hidden);
   if (!$("sidebar").hidden) markThumb(viewer.currentPageNumber);
 }
 
@@ -559,21 +683,27 @@ async function buildSidebar() {
   const outlineEl = h("div", { id: "outline" }, outlineList(outline ?? []));
   const parts = [];
   if (edge) {
-    parts.push(h("div", { class: "side-head" }, t("Tabla de contenido", "Table of contents"),
+    parts.push(h("div", { class: "side-head" }, h("h1", {}, t("Tabla de contenido", "Table of Contents")),
       btn("closeSide", "dismiss", t("Cerrar", "Close"), toggleSidebar)));
   }
+  const tabs = h("div", { class: "tabs" });
   if (outline?.length) {
-    const tab = (name, label) => h("button", {
-      class: "tab", "data-tab": name, onclick: () => { sideTab = name; showTab(); },
-    }, label);
-    parts.push(h("div", { class: "tabs" }, tab("thumbs", t("Páginas", "Pages")), tab("outline", t("Índice", "Outline"))));
+    const tab = (name, iconName, label) => {
+      const b = btn("", iconName, label, () => { sideTab = name; showTab(); });
+      b.dataset.tab = name;
+      return h("div", { class: "tab" }, b);
+    };
+    tabs.append(
+      tab("thumbs", "image", edge ? t("Vista en miniatura", "Thumbnail view") : t("Miniaturas", "Thumbnails")),
+      tab("outline", edge ? "text_bullet_list" : "list_alt", edge ? t("Vista de lista", "List view") : t("Esquema del documento", "Document outline")));
   }
   const showTab = () => {
     thumbs.hidden = sideTab !== "thumbs";
     outlineEl.hidden = sideTab !== "outline";
-    for (const el of $("sidebar").querySelectorAll(".tab")) el.classList.toggle("on", el.dataset.tab === sideTab);
+    for (const el of tabs.children) el.classList.toggle("on", el.firstChild.dataset.tab === sideTab);
   };
-  $("sidebar").replaceChildren(...parts, h("div", { class: "side-body" }, thumbs, outlineEl));
+  $("sidebar").classList.toggle("has-outline", !!outline?.length);
+  $("sidebar").replaceChildren(...parts, h("div", { class: "side-row" }, outline?.length ? tabs : "", h("div", { class: "side-body" }, thumbs, outlineEl)));
   showTab();
   markThumb(1);
 }
@@ -590,13 +720,24 @@ async function drawThumb(item) {
   await page.render({ canvas, viewport }).promise;
 }
 
-function outlineList(items) {
-  return h("ul", {}, ...items.map(item => h("li", {},
-    h("button", { class: "row", onclick: () => {
+function outlineList(items, depth = 0) {
+  return h("ul", {}, ...items.map(item => {
+    const children = item.items?.length ? outlineList(item.items, depth + 1) : null;
+    if (children) children.hidden = true;
+    const toggle = children
+      ? btn("", edge ? "triangle" : "chevron_right", t("Sección", "Section"), e => {
+        e.stopPropagation();
+        children.hidden = !children.hidden;
+        e.currentTarget.classList.toggle("expanded", !children.hidden);
+      }, { class: "btn twist" })
+      : h("span", { class: "twist" });
+    const go = () => {
       if (item.dest) linkService.goToDestination(item.dest);
       else if (item.url) window.open(item.url, "_blank", "noopener");
-    } }, item.title),
-    item.items?.length ? outlineList(item.items) : null)));
+    };
+    return h("li", {}, h("div", { class: "row", tabIndex: 0, role: "link", style: `--depth:${depth}`, onclick: go, onkeydown: e => e.key === "Enter" && e.target === e.currentTarget && go() },
+      toggle, h("span", { class: "text" }, item.title)), children);
+  }));
 }
 
 function markThumb(n) {
@@ -613,7 +754,7 @@ function markThumb(n) {
 function find(type = "", findPrevious = false) {
   eventBus.dispatch("find", {
     source: window, type, query: $("findInput").value, findPrevious,
-    caseSensitive: false, entireWord: false, highlightAll: true, matchDiacritics: false,
+    caseSensitive: false, entireWord: false, highlightAll: false, matchDiacritics: false,
   });
 }
 function openFind() {
@@ -624,6 +765,7 @@ function openFind() {
 }
 function closeFind() {
   $("findbar").hidden = true;
+  $("ticks").replaceChildren();
   eventBus.dispatch("findbarclose", { source: window });
   container.focus();
 }
@@ -643,6 +785,31 @@ function buildFindbar() {
 }
 const showCount = ({ matchesCount: { current, total } }) =>
   ($("findCount").textContent = $("findInput").value ? `${current}/${total}` : "");
+/** Marcas junto a la barra de desplazamiento, a la altura de cada resultado. */
+let tickRun = 0;
+async function drawTicks() {
+  const run = ++tickRun;
+  await new Promise(done => setTimeout(done, 150));
+  const ticks = [];
+  const doc = pdf;
+  for (const [i, matches] of findController.pageMatches.entries()) {
+    if (run !== tickRun || doc !== pdf || ticks.length > 500) break;
+    if (!matches?.length) continue;
+    const page = await doc.getPage(i + 1);
+    const { items } = await page.getTextContent();
+    const { div, viewport } = viewer.getPageView(i);
+    let item = 0;
+    let end = 0;
+    for (const at of matches) {
+      while (item < items.length && end <= at) end += items[item].str.length + (items[item++].hasEOL ? 1 : 0);
+      const { transform } = items[Math.max(0, item - 1)];
+      const [, y] = viewport.convertToViewportPoint(transform[4], transform[5]);
+      ticks.push(h("i", { style: `top:${(div.offsetTop + y) / container.scrollHeight * 100}%` }));
+    }
+  }
+  if (run === tickRun && !$("findbar").hidden) $("ticks").replaceChildren(...ticks);
+}
+eventBus.on("updatefindmatchescount", drawTicks);
 eventBus.on("updatefindmatchescount", showCount);
 eventBus.on("updatefindcontrolstate", showCount);
 
@@ -736,7 +903,7 @@ async function open(data, name) {
   // Como los originales: Chrome muestra el título del PDF y Edge el nombre del archivo.
   document.title = (!edge && info.Title) || fileName;
   if ($("title")) $("title").textContent = document.title;
-  $("pageCount").textContent = edge ? `${t("de", "of")} ${pdf.numPages}` : `/ ${pdf.numPages}`;
+  $("pageCount").replaceChildren(...(edge ? [`${t("de", "of")} ${pdf.numPages}`] : [h("span", {}, "/"), h("span", {}, String(pdf.numPages))]));
   $("pageInput").value = 1;
   $("welcome").hidden = true;
   await buildSidebar();

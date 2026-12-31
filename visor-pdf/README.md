@@ -17,9 +17,10 @@ A partir de ahí, cualquier PDF local que abras en ese navegador sale en este vi
 - La barra de direcciones muestra `chrome-extension://…` en vez de la ruta del archivo. Es una limitación de los navegadores.
 - «Guardar» pregunta dónde la primera vez, porque una extensión no puede sobrescribir el archivo sin permiso.
 - Se imprime a 150 ppp, como imagen.
-- El texto añadido permite elegir tamaño y color, pero no fuente ni negrita.
-- El marcador resalta texto si empiezas sobre texto, y a mano alzada si empiezas fuera. Edge tiene un interruptor para eso.
-- «Traducir», «Preguntar a la IA» (donde Edge pone Copilot) y «Guardar en Drive» están en su sitio, pero sin conectar.
+- En el panel de texto de Chrome funcionan el tamaño y el color. Fuente, negrita, cursiva, subrayado, tachado y alineación están solo a la vista.
+- «Traducir», «Pregúntale a Copilot» (el hueco para la IA local) y «Guardar en Google Drive» están en su sitio, pero sin conectar.
+- La insignia de Adobe en Edge es decorativa: aquí las páginas las dibuja PDF.js.
+- La barra de búsqueda sale dentro de la página, unos píxeles más abajo que la del navegador.
 
 ## Código
 
@@ -29,6 +30,7 @@ A partir de ahí, cualquier PDF local que abras en ese navegador sale en este vi
 | `viewer.js` | Visor, herramientas y las dos barras (`chromeToolbar`, `edgeToolbar`) |
 | `viewer.css` | Las dos apariencias (`.chrome` y `.edge`) |
 | `vendor/pdfjs/` | [PDF.js](https://mozilla.github.io/pdf.js/) 6.5.438 de Mozilla (Apache 2.0) |
+| `vendor/roboto/` | Fuente [Roboto](https://fonts.google.com/specimen/Roboto) (OFL 1.1), la que usa Chrome |
 | `icons/` | Material Symbols (Apache 2.0) y Fluent UI System Icons (MIT) |
 
 Para ver la otra apariencia sin cambiar de navegador, abre `viewer.html?skin=edge` o `viewer.html?skin=chrome` dentro de la extensión.
