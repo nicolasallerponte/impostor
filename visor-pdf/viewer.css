@@ -34,7 +34,7 @@ h1, h2, h3 { margin: 0; }
   --hover: light-dark(#efefef, #424242); --on: light-dark(#e5e5e5, #4d4d4d); --press: light-dark(#eaeaea, #484848);
   --accent: #0078d4; --bar-accent: light-dark(#0072c9, #63ade5);
   --track: light-dark(#bebebe, #8a8a8a); --fill: light-dark(#767676, #b9b9b9);
-  --native: light-dark(#fff, #1f1f1f); --box: var(--menu); --find: light-dark(#fff, #3b3b3b); --match: #99c100;
+  --native: light-dark(#fff, #1f1f1f); --box: var(--menu); --find: light-dark(#fff, #1f1f1f); --match: #99c100;
   --shadow: 0 25.6px 57.6px light-dark(rgb(0 0 0 / .13), rgb(0 0 0 / .25)), 0 0 16.4px light-dark(rgb(0 0 0 / .11), rgb(0 0 0 / .21));
 }
 
@@ -296,17 +296,26 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 .edge .props hr { border: 0; border-top: 1px solid light-dark(#eaeaea, #575757); margin: 16px 0 4px; }
 .edge .props .primary { display: block; width: 172px; height: 32px; margin: 8px 0 0 auto; padding: 0; }
 
-#findbar { position: fixed; z-index: 30; top: 0; display: flex; align-items: center; background: var(--find); color: var(--box-fg, var(--fg)); }
+/* La barra original la pinta el navegador y pisa unos píxeles de su propia barra: de ahí el top negativo. */
+#findbar { position: fixed; z-index: 30; display: flex; align-items: center; background: var(--find); font-family: system-ui, "Segoe UI", sans-serif; }
 #findbar input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0; }
-#findbar .btn { color: inherit; }
-.chrome #findbar { right: 233px; width: 437px; height: 54px; padding: 0 8px 0 16px; border-radius: 8px; box-shadow: 0 2px 8px rgb(0 0 0 / .3); font-size: 13px; }
-.chrome #findCount { padding: 0 17px 0 8px; color: var(--box-fg2); font-size: 13px; }
+#findbar .btn:disabled { opacity: 1; }
+.chrome #findbar { --right: 282px; top: -7px; right: var(--right); width: 437px; height: 54px; padding: 0 8px 0 16px; border-radius: 8px; box-shadow: 0 2px 8px rgb(0 0 0 / .3); font-size: 13px; color: light-dark(#1f1f1f, #dadbe5); animation: find-in .11s ease-out; }
+.chrome #findCount { padding: 0 17px 0 8px; color: light-dark(#474747, #c2c3cc); font-size: 13px; }
 .chrome #findbar .sep { height: 34px; margin-right: 8px; background: light-dark(#d3e3fd, #47494d); }
-.chrome #findbar .btn { width: 32px; margin: 0 4px; }
+.chrome #findbar .btn { width: 32px; margin: 0 4px; color: light-dark(#626262, #a3a4ab); }
+.chrome #findbar .btn:disabled { color: light-dark(#c4c4c4, #4c4e53); }
 .chrome #findClose .ico { transform: scale(.8); }
-.edge #findbar { right: 223px; width: 370px; height: 39px; padding: 0 6px 0 8px; border-radius: 0 0 14px 14px; box-shadow: 0 10px 14px rgb(0 0 0 / .14); font-size: 15px; }
-.edge #findCount { padding: 0 16px 0 8px; font-size: 13px; }
+.chrome #findInput::selection { background: light-dark(#d3e3fd, #004a77); color: light-dark(#202124, #fff); }
+.edge #findbar { --right: 223px; top: -4px; right: var(--right); width: 370px; height: 48px; padding: 0 6px 0 8px; border-radius: 14px; box-shadow: 0 10px 14px rgb(0 0 0 / .14); font-size: 15px; color: light-dark(#272320, #fafafa); }
+:lang(es).edge #findbar { width: 478px; }
+.edge #findCount { padding: 0 16px 0 8px; font-size: 13px; color: light-dark(#474747, #c7c7c7); }
 .edge #findbar .sep { height: 32px; margin-right: 2px; background: var(--line2); }
+.edge #findbar .btn { color: light-dark(#2b2b2b, #e0e0e0); }
+.edge #findbar .btn:disabled { color: light-dark(#b5b5b5, #5a5a5a); }
+.edge #findInput::selection { background: light-dark(#0b57d0, #a8c7fa); color: light-dark(#fff, #062e6f); }
+.edge:has(#findbar:not([hidden])) #search { background: var(--on); }
+@keyframes find-in { from { transform: translateY(-54px); } }
 
 #ticks { position: absolute; inset: 0 0 0 auto; width: 14px; pointer-events: none; }
 #ticks i { position: absolute; right: 0; width: 14px; height: 3px; margin-top: -1px; background: #fd0; border: 1px solid #b06000; }

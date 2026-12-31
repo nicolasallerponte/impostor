@@ -20,7 +20,7 @@ A partir de ahí, cualquier PDF local que abras en ese navegador sale en este vi
 - En el panel de texto de Chrome funcionan el tamaño y el color. Fuente, negrita, cursiva, subrayado, tachado y alineación están solo a la vista.
 - «Traducir», «Pregúntale a Copilot» (el hueco para la IA local) y «Guardar en Google Drive» están en su sitio, pero sin conectar.
 - La insignia de Adobe en Edge es decorativa: aquí las páginas las dibuja PDF.js.
-- La barra de búsqueda sale dentro de la página, unos píxeles más abajo que la del navegador.
+- La barra de búsqueda va dentro de la página: los píxeles de arriba, que en la original pisan la barra del navegador, quedan cortados, y no aparece el icono de lupa en la barra de direcciones. Su posición depende de los botones de cada navegador: Alt + arrastrar la coloca y se recuerda.
 
 ## Código
 

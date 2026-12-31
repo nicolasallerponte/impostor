@@ -770,7 +770,23 @@ function closeFind() {
   container.focus();
 }
 function buildFindbar() {
-  $("findbar").append(
+  const bar = $("findbar");
+  // El sitio de la barra original depende de los botones de cada navegador: Alt + arrastrar la coloca y se recuerda.
+  const place = right => bar.style.setProperty("--right", `${right}px`);
+  const saved = Number(localStorage.findRight);
+  if (saved > 0) place(saved);
+  bar.addEventListener("pointerdown", e => {
+    if (!e.altKey) return;
+    e.preventDefault();
+    const right = innerWidth - bar.getBoundingClientRect().right + e.clientX;
+    bar.setPointerCapture(e.pointerId);
+    bar.onpointermove = m => {
+      localStorage.findRight = Math.max(1, Math.min(innerWidth - bar.offsetWidth, Math.round(right - m.clientX)));
+      place(localStorage.findRight);
+    };
+    bar.onpointerup = bar.onpointercancel = () => { bar.onpointermove = null; };
+  });
+  bar.append(
     h("input", {
       id: "findInput", "aria-label": t("Buscar", "Find"), oninput: () => find(),
       onkeydown: e => {
@@ -782,9 +798,13 @@ function buildFindbar() {
     btn("findPrev", edge ? "chevron_up" : "expand_less", t("Anterior", "Previous"), () => find("again", true)),
     btn("findNext", edge ? "chevron_down" : "expand_more", t("Siguiente", "Next"), () => find("again")),
     btn("findClose", edge ? "dismiss" : "close", t("Cerrar", "Close"), closeFind));
+  $("findPrev").disabled = $("findNext").disabled = true;
 }
-const showCount = ({ matchesCount: { current, total } }) =>
-  ($("findCount").textContent = $("findInput").value ? `${current}/${total}` : "");
+const showCount = ({ matchesCount: { current, total } }) => {
+  const query = $("findInput").value;
+  $("findCount").textContent = query ? `${current}/${total}` : "";
+  $("findPrev").disabled = $("findNext").disabled = !query || !total;
+};
 /** Marcas junto a la barra de desplazamiento, a la altura de cada resultado. */
 let tickRun = 0;
 async function drawTicks() {
