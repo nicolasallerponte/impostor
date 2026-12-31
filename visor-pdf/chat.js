@@ -3,9 +3,9 @@ const OLLAMA = "http://127.0.0.1:11434";
 export const MODEL = "qwen3.5:4b"; // Si no está instalado, se usa el primero que haya.
 
 // Sin gráfica, lo lento es que el modelo lea: un PDF corto se le pasa entero y de uno largo, solo lo relacionado.
-const WHOLE = 10_000; // caracteres
-const EXCERPTS = 6_000;
-const CHUNK = 700;
+const WHOLE = 6_000; // caracteres
+const EXCERPTS = 2_800;
+const CHUNK = 560;
 const MEMORY = 6; // preguntas anteriores que recuerda
 const OPTIONS = { num_ctx: 8192, num_predict: 400, temperature: 0.2 };
 
@@ -13,6 +13,9 @@ const STOP = new Set(("que cual cuales como cuando cuanto cuanta cuantos cuantas
   "sobre este esta esto estos estas ese esa eso hay son fue ser esta mas pero sus the what which how when where who and for with from this that are was").split(" "));
 const BROAD = /\b(resum\w*|sintesis|de que (va|trata|habla)|puntos? (clave|principal\w*)|ideas? principal\w*|summar\w*|about|main points?)\b/;
 const HERE = /\b(esta pagina|this page)\b/;
+
+/** Texto marcado con su página al principio y al final: así el modelo cita mejor de dónde sale. */
+const mark = (page, text) => `<p. ${page}>\n${text.trim()}\n</p. ${page}>`;
 
 const plain = s => s.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
 /** Raíces aproximadas de las palabras con contenido («amortiza» y «amortización» coinciden). */
@@ -78,7 +81,7 @@ export function createChat({ t, getPdf, getPage, onChange }) {
   let warming = null;
 
   const document = () => (source ??= readPages(getPdf()).then(pages => {
-    const text = pages.map((p, i) => `[p. ${i + 1}]\n${p}`).join("\n\n");
+    const text = pages.map((p, i) => mark(i + 1, p)).join("\n");
     const empty = pages.join("").replace(/\s/g, "").length < 20;
     return { empty, whole: text.length <= WHOLE ? text : null, chunks: split(pages) };
   }));
@@ -128,7 +131,7 @@ export function createChat({ t, getPdf, getPage, onChange }) {
     if (signal.aborted) return;
     const history = turns.filter(x => x !== turn).slice(-MEMORY);
     const excerpts = doc.whole ? "" : pick(doc.chunks, turn.question, history.at(-1)?.question ?? "", getPage())
-      .map(c => `[p. ${c.page}]\n${c.text.trim()}`).join("\n\n");
+      .map(c => mark(c.page, c.text)).join("\n");
     const response = await request("/api/chat", payload(model, [
       { role: "system", content: system(doc) },
       ...history.flatMap(x => [{ role: "user", content: x.question }, { role: "assistant", content: x.answer }]),

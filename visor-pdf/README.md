@@ -26,7 +26,8 @@ ollama pull qwen3.5:4b
 
 Las flechas pasan entre las respuestas. Cada pestaña tiene su conversación, que se borra al cerrarla. Sin el `?`, la barra busca como siempre.
 
-- Un PDF corto (unas 4 páginas de texto) se le pasa entero al modelo. De uno más largo recibe solo los fragmentos relacionados con cada pregunta, así que un resumen es aproximado.
+- Sin gráfica, la primera pregunta tarda más (en las pruebas, con 4 núcleos, unos 30 segundos); en un PDF corto, las siguientes tardan entre 5 y 15.
+- Un PDF corto (unas 2 páginas de texto) se le pasa entero al modelo. De uno más largo recibe solo los fragmentos relacionados con cada pregunta, así que un resumen es aproximado.
 - Un PDF escaneado, sin texto, no se puede preguntar.
 - El modelo se cambia en `MODEL`, al principio de `chat.js`. Si no está instalado, se usa el primero que haya.
 
