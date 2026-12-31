@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Visor PDF local",
+  "description": "Visor de PDF propio con el aspecto del de Chrome o el de Edge, según el navegador.",
+  "version": "0.1.0",
+  "minimum_chrome_version": "125",
+  "permissions": ["declarativeNetRequestWithHostAccess"],
+  "host_permissions": ["file:///*"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Abrir un PDF" },
+  "web_accessible_resources": [{ "resources": ["viewer.html"], "matches": ["file:///*"] }],
+  "content_security_policy": {
+    "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'"
+  }
+}

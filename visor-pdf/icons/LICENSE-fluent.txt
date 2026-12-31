@@ -1,0 +1,1 @@
+Los iconos e-*.svg provienen de Fluent UI System Icons (https://github.com/microsoft/fluentui-system-icons), Copyright (c) Microsoft Corporation, licencia MIT. Excepciones propias: e-fit_width.svg y e-page_view.svg.

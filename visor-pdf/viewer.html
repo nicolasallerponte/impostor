@@ -1,0 +1,25 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>PDF</title>
+<link rel="icon" href="icons/pdf.svg">
+<link rel="stylesheet" href="vendor/pdfjs/pdf_viewer.css">
+<link rel="stylesheet" href="viewer.css">
+<script type="module" src="viewer.js"></script>
+</head>
+<body>
+<div id="app">
+  <header id="toolbar"></header>
+  <main id="main">
+    <aside id="sidebar" hidden></aside>
+    <div id="stage"><div id="viewerContainer" tabindex="0"><div id="viewer" class="pdfViewer"></div></div></div>
+    <aside id="panel" hidden></aside>
+  </main>
+</div>
+<div id="findbar" hidden></div>
+<div id="welcome" hidden></div>
+<div id="toast" role="status"></div>
+<div id="print"></div>
+</body>
+</html>
