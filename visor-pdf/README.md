@@ -20,6 +20,8 @@ Necesita [Ollama](https://ollama.com/download) y un modelo. Una vez instalado Ol
 ollama pull qwen3.5:4b
 ```
 
+Con una gráfica de 16 GB, mejor `ollama pull gemma4:12b`: en ejercicios con cálculos acierta bastante más. El de arriba es para equipos sin gráfica y sirve para dudas cortas. Los dos se equivocan sin avisar.
+
 Pulsa **Chat con IA** en la barra: se abre un panel a la derecha. Ahí se escribe la pregunta y se elige el modelo entre los que haya instalados. Cada pestaña tiene su conversación, que se borra al cerrarla.
 
 - El visor mira si el modelo ha cabido en la gráfica. Si cabe, le pasa mucho más texto; si no, poco, para que no tarde demasiado (`CPU` y `GPU`, al principio de `chat.js`).
