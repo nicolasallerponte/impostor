@@ -20,24 +20,20 @@ Necesita [Ollama](https://ollama.com/download) y un modelo. Una vez instalado Ol
 ollama pull qwen3.5:4b
 ```
 
-1. `Ctrl+F`, escribe `?` y la pregunta, y pulsa Intro.
-2. El contador marca `0/0` mientras piensa y `1/1` cuando ha terminado.
-3. Deja el ratón medio segundo sobre el contador para leer la respuesta. Al quitarlo desaparece. Si algo falla, el motivo sale en el mismo sitio.
+Pulsa **Chat con IA** en la barra: se abre un panel a la derecha. Ahí se escribe la pregunta y se elige el modelo entre los que haya instalados. Cada pestaña tiene su conversación, que se borra al cerrarla.
 
-Las flechas pasan entre las respuestas. Cada pestaña tiene su conversación, que se borra al cerrarla. Sin el `?`, la barra busca como siempre.
-
-- Sin gráfica, la primera pregunta tarda más (en las pruebas, con 4 núcleos, unos 30 segundos); en un PDF corto, las siguientes tardan entre 5 y 15.
-- Un PDF corto (unas 2 páginas de texto) se le pasa entero al modelo. De uno más largo recibe solo los fragmentos relacionados con cada pregunta, así que un resumen es aproximado.
+- El visor mira si el modelo ha cabido en la gráfica. Si cabe, le pasa mucho más texto; si no, poco, para que no tarde demasiado (`CPU` y `GPU`, al principio de `chat.js`).
+- Un PDF corto se le pasa entero. De uno largo recibe solo los fragmentos que más se parecen a la pregunta, así que un resumen es aproximado. El parecido es por palabras: conviene preguntar en el idioma del PDF.
 - Un PDF escaneado, sin texto, no se puede preguntar.
-- El modelo se cambia en `MODEL`, al principio de `chat.js`. Si no está instalado, se usa el primero que haya.
 
 ## Diferencias con los originales
 
+- El botón «Chat con IA» y su panel no están en los originales. En Edge ocupa el sitio de «Pregúntale a Copilot».
 - La barra de direcciones muestra `chrome-extension://…` en vez de la ruta del archivo. Es una limitación de los navegadores.
 - «Guardar» pregunta dónde la primera vez, porque una extensión no puede sobrescribir el archivo sin permiso.
 - Se imprime a 150 ppp, como imagen.
 - En el panel de texto de Chrome funcionan el tamaño y el color. Fuente, negrita, cursiva, subrayado, tachado y alineación están solo a la vista.
-- «Traducir», «Pregúntale a Copilot» y «Guardar en Google Drive» están en su sitio, pero sin conectar.
+- «Traducir» y «Guardar en Google Drive» están en su sitio, pero sin conectar.
 - La insignia de Adobe en Edge es decorativa: aquí las páginas las dibuja PDF.js.
 - La barra de búsqueda va dentro de la página: los píxeles de arriba, que en la original pisan la barra del navegador, quedan cortados, y no aparece el icono de lupa en la barra de direcciones. Su posición depende de los botones de cada navegador: Alt + arrastrar la coloca y se recuerda.
 

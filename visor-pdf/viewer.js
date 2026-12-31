@@ -1,4 +1,4 @@
-import { createChat } from "./chat.js";
+import { createChat, MODEL } from "./chat.js";
 import * as pdfjsLib from "./vendor/pdfjs/pdf.min.mjs";
 // pdf_viewer.mjs lee globalThis.pdfjsLib, así que tiene que cargarse después.
 const { EventBus, PDFFindController, PDFLinkService, PDFViewer, GenericL10n } =
@@ -563,6 +563,7 @@ function chromeToolbar() {
       btn("undo", "undo", t("Deshacer", "Undo"), () => editing("undo"), { class: "btn optional", disabled: true }),
       btn("redo", "redo", t("Rehacer", "Redo"), () => editing("redo"), { class: "btn optional", disabled: true })),
     h("div", { class: "group end" },
+      h("button", { id: "ask", class: "btn text", title: t("Preguntar a una IA local sobre este PDF", "Ask a local AI about this PDF"), onclick: toggleChat }, t("Chat con IA", "AI chat")),
       btn("drive", "add_to_drive", t("Guardar en Google Drive", "Save to Google Drive"), pending("Drive"), { class: "btn optional" }),
       btn("download", "download", t("Descargar", "Download"), () => save(true)),
       btn("printBtn", "print", t("Imprimir", "Print"), print), more));
@@ -587,9 +588,8 @@ function edgeToolbar() {
   const draw = toolBtn("ink", "inking_tool", t("Dibujar", "Draw"), "text");
   draw.append(h("span", { class: "label" }, t("Dibujar", "Draw")));
   const ask = h("button", {
-    id: "ask", class: "btn text optional", title: t("Preguntar a Copilot sobre este archivo", "Ask Copilot about this file"),
-    onclick: pending(t("La IA local", "Local AI")),
-  }, h("span", { class: "label" }, t("Pregúntale a Copilot", "Ask Copilot")));
+    id: "ask", class: "btn text", title: t("Preguntar a una IA local sobre este PDF", "Ask a local AI about this PDF"), onclick: toggleChat,
+  }, h("span", { class: "label" }, t("Chat con IA", "AI chat")));
 
   const pageView = e => {
     const choice = (mode, iconName, label) => h("button", {
@@ -750,6 +750,65 @@ function markThumb(n) {
   if (!$("sidebar").hidden && !thumbs.hidden) item?.scrollIntoView({ block: "nearest" });
 }
 
+// ---------- Chat con IA ----------
+
+const chat = createChat({
+  t, getPdf: () => pdf, getPage: () => viewer.currentPageNumber, onChange: drawChat, model: localStorage.chatModel ?? "",
+});
+
+function buildChat() {
+  const input = h("textarea", {
+    id: "chatInput", rows: 3, placeholder: t("Pregunta sobre este PDF…", "Ask about this PDF…"),
+    onkeydown: e => {
+      if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+      e.preventDefault();
+      sendChat();
+    },
+  });
+  $("chat").append(
+    h("header", {}, h("h2", {}, t("Chat con IA", "AI chat")),
+      h("select", { id: "chatModel", title: t("Modelo", "Model"), onchange: e => {
+        localStorage.chatModel = e.target.value;
+        chat.setModel(e.target.value);
+      } }),
+      h("button", { class: "link", onclick: () => chat.clear() }, t("Borrar", "Clear")),
+      h("button", { class: "link", onclick: toggleChat }, t("Cerrar", "Close"))),
+    h("div", { id: "chatLog", role: "log" }),
+    h("footer", {}, input, h("button", { id: "chatSend", onclick: () => (chat.busy ? chat.stop() : sendChat()) })),
+    h("p", { class: "note" }, t("Funciona en tu ordenador con Ollama. Puede equivocarse.", "Runs on your computer with Ollama. It can make mistakes.")));
+}
+function sendChat() {
+  const text = $("chatInput").value.trim();
+  if (!text || !pdf || chat.busy) return;
+  $("chatInput").value = "";
+  chat.ask(text);
+}
+function drawChat() {
+  const log = $("chatLog");
+  const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 40;
+  log.replaceChildren(...chat.turns.flatMap(({ question, answer, error, done, model }) => [
+    h("div", { class: "msg mine" }, question),
+    h("div", { class: "msg" }, answer || (done ? null : t("Leyendo y pensando…", "Reading and thinking…")),
+      error ? h("p", { class: "error" }, error) : null, model ? h("small", {}, model) : null),
+  ]));
+  if (atEnd || !chat.turns.at(-1)?.answer) log.scrollTop = log.scrollHeight;
+  $("chatSend").textContent = chat.busy ? t("Detener", "Stop") : t("Enviar", "Send");
+}
+async function toggleChat() {
+  const open = $("chat").hidden;
+  $("chat").hidden = !open;
+  $("ask").classList.toggle("open", open);
+  if (!open) return;
+  if (!$("chatLog")) buildChat();
+  drawChat();
+  $("chatInput").focus();
+  const names = await chat.models().catch(() => []);
+  const chosen = names.includes(chat.model) ? chat.model : names.includes(MODEL) ? MODEL : names[0];
+  if (chosen && chosen !== chat.model) chat.setModel(chosen);
+  $("chatModel").hidden = !names.length;
+  $("chatModel").replaceChildren(...names.map(n => h("option", { value: n, selected: n === chosen }, n)));
+}
+
 // ---------- Buscar ----------
 
 function find(type = "", findPrevious = false) {
@@ -759,75 +818,16 @@ function find(type = "", findPrevious = false) {
   });
 }
 
-// Si lo escrito empieza por «?», la barra pregunta al modelo local en vez de buscar.
-// La respuesta solo se ve al dejar el ratón sobre el contador.
-const chat = createChat({ t, getPdf: () => pdf, getPage: () => viewer.currentPageNumber, onChange: showChat });
-const asking = () => $("findInput").value.trimStart().startsWith("?");
-const question = () => $("findInput").value.trim().replace(/^\?\s*/, "");
-
-function clearMatches() {
-  $("ticks").replaceChildren();
-  eventBus.dispatch("findbarclose", { source: window });
-}
-function showChat() {
-  if (!asking()) return hideTip();
-  const { count, text, canMove } = chat.view(question());
-  $("findCount").textContent = count;
-  $("findPrev").disabled = $("findNext").disabled = !canMove;
-  $("tip").textContent = text;
-  if (!text) hideTip();
-}
-function typed() {
-  if (!asking()) {
-    hideTip();
-    return find();
-  }
-  clearMatches();
-  if (pdf) chat.warm();
-  showChat();
-}
-function next(back) {
-  if (!asking()) return find("again", back);
-  chat.move(back ? -1 : 1);
-  const { question: q } = chat.view("");
-  if (q) $("findInput").value = `? ${q}`;
-  showChat();
-}
-function enter(back) {
-  if (!asking()) return find("again", back);
-  if (pdf && chat.view(question()).canAsk) chat.ask(question());
-}
-
-let tipTimer;
-let tipAt;
-function hideTip() {
-  clearTimeout(tipTimer);
-  $("tip").hidden = true;
-}
-function hoverCount(e) {
-  tipAt = e;
-  if (e.type !== "mouseenter") return;
-  clearTimeout(tipTimer);
-  tipTimer = setTimeout(() => {
-    const tip = $("tip");
-    if (!asking() || !tip.textContent) return;
-    tip.hidden = false;
-    tip.style.left = `${Math.max(4, Math.min(tipAt.clientX - 150, innerWidth - 308))}px`;
-    tip.style.top = `${tipAt.clientY + 22}px`;
-  }, 500);
-}
-
 function openFind() {
   $("findbar").hidden = false;
   $("findInput").select();
   $("findInput").focus();
-  if (asking()) showChat();
-  else if ($("findInput").value) find();
+  if ($("findInput").value) find();
 }
 function closeFind() {
   $("findbar").hidden = true;
-  hideTip();
-  clearMatches();
+  $("ticks").replaceChildren();
+  eventBus.dispatch("findbarclose", { source: window });
   container.focus();
 }
 function buildFindbar() {
@@ -849,20 +849,19 @@ function buildFindbar() {
   });
   bar.append(
     h("input", {
-      id: "findInput", "aria-label": t("Buscar", "Find"), oninput: typed,
+      id: "findInput", "aria-label": t("Buscar", "Find"), oninput: () => find(),
       onkeydown: e => {
-        if (e.key === "Enter") enter(e.shiftKey);
+        if (e.key === "Enter") find("again", e.shiftKey);
         if (e.key === "Escape") closeFind();
       },
     }),
-    h("span", { id: "findCount", onmouseenter: hoverCount, onmousemove: hoverCount, onmouseleave: hideTip }), sep(),
-    btn("findPrev", edge ? "chevron_up" : "expand_less", t("Anterior", "Previous"), () => next(true)),
-    btn("findNext", edge ? "chevron_down" : "expand_more", t("Siguiente", "Next"), () => next(false)),
+    h("span", { id: "findCount" }), sep(),
+    btn("findPrev", edge ? "chevron_up" : "expand_less", t("Anterior", "Previous"), () => find("again", true)),
+    btn("findNext", edge ? "chevron_down" : "expand_more", t("Siguiente", "Next"), () => find("again")),
     btn("findClose", edge ? "dismiss" : "close", t("Cerrar", "Close"), closeFind));
   $("findPrev").disabled = $("findNext").disabled = true;
 }
 const showCount = ({ matchesCount: { current, total } }) => {
-  if (asking()) return;
   const query = $("findInput").value;
   $("findCount").textContent = query ? `${current}/${total}` : "";
   $("findPrev").disabled = $("findNext").disabled = !query || !total;
